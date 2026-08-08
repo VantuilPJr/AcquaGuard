@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AcquaGuard — Dashboard</title>
+    <meta name="description" content="Painel de controle e monitoramento do aquário AcquaGuard via ESP32">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <!-- Chart.js para Gráficos Históricos -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body>
+
+    <!-- ═══════════════════════════════════
+         HEADER & NAV BAR
+    ═══════════════════════════════════ -->
+    <header class="header">
+        <div class="header-content">
+            <div class="logo">
+                <span class="logo-icon">🐠</span>
+                <div>
+                    <h1 class="logo-title">AcquaGuard</h1>
+                    <span class="logo-sub">Sistema de Automação</span>
+                </div>
+            </div>
+
+            <!-- Nav Bar com Ações do Sistema -->
+            <nav class="nav-actions">
+                <button class="nav-btn" onclick="openPhModal()" title="Calibrar Sensor de pH em 2 Pontos">
+                    <span>🧪</span> Calibrar pH
+                </button>
+                <button class="nav-btn" onclick="openLogsModal()" title="Visualizar Logs do Sistema">
+                    <span>📝</span> Logs
+                </button>
+                <button class="nav-btn" onclick="resetKwh(-1)" title="Zerar Todos os Contadores de kWh">
+                    <span>🗑️</span> Zerar kWh
+                </button>
+                <a href="/update" class="nav-btn nav-btn--ota" target="_blank" title="Atualizar Firmware OTA">
+                    <span>🔄</span> OTA
+                </a>
+            </nav>
+
+            <div class="status-bar">
+                <div class="status-pill" id="statusWifi">
+                    <span class="status-dot"></span>
+                    <span>Wi-Fi</span>
+                </div>
+                <div class="status-pill connected" id="statusTensao">
+                    <span class="status-dot"></span>
+                    <span id="tensaoLabel">127V</span>
+                </div>
+                <span class="hora-atual" id="horaAtual">--:--</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- ═══════════════════════════════════
+         MAIN CONTENT
+    ═══════════════════════════════════ -->
+    <main class="container">
+
+        <!-- Alertas de Erro -->
+        <div class="alert-area" id="alertArea" style="display:none;"></div>
+
+        <!-- ── SEÇÃO: SENSORES & ENERGIA ── -->
+        <section class="section">
+            <h2 class="section-title">📊 Monitoramento & Energia</h2>
+            <div class="cards-grid cards-grid--4">
+
+                <!-- Card: Temperatura -->
+                <div class="card card--temp" id="cardTemp">
+                    <div class="card-header">
+                        <span class="card-icon">🌡️</span>
+                        <span class="card-label">Temperatura</span>
+                        <span class="card-badge" id="badgeTemp">—</span>
+                    </div>
+                    <div class="card-value" id="valorTemp">--.-</div>
+                    <div class="card-unit">°C</div>
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="progressTemp" style="width:0%"></div>
+                    </div>
+                </div>
+
+                <!-- Card: pH -->
+                <div class="card card--ph" id="cardPH">
+                    <div class="card-header">
+                        <span class="card-icon">🧪</span>
+                        <span class="card-label">pH</span>
+                        <button class="btn-calib-ph" onclick="openPhModal()"
+                            title="Calibrar Sensor de pH">🧪 Calibrar</button>
+                    </div>
+                    <div class="card-value" id="valorPH">--.-</div>
+                    <div class="card-unit">pH (ADC: <span id="phRawAdc">--</span>)</div>
+                    <div class="progress-bar">
+                        <div class="progress-fill progress-fill--ph" id="progressPH" style="width:0%"></div>
+                    </div>
+                </div>
+
+                <!-- Card: Potência Total -->
+                <div class="card card--power" id="cardPower">
+                    <div class="card-header">
+                        <span class="card-icon">⚡</span>
+                        <span class="card-label">Potência Total</span>
+                        <span class="card-badge ok">Instantânea</span>
+                    </div>
+                    <div class="card-value" id="valorPotencia">0</div>
+                    <div class="card-unit">Watts (W)</div>
+                    <div class="progress-bar">
+                        <div class="progress-fill progress-fill--power" id="progressPower" style="width:0%"></div>
+                    </div>
+                </div>
+
+                <!-- Card: Consumo Acumulado (kWh) -->
+                <div class="card card--kwh" id="cardKwh">
+                    <div class="card-header">
+                        <span class="card-icon">🔋</span>
+                        <span class="card-label">Consumo Total</span>
+                        <button class="btn-reset-kwh" onclick="resetKwh(-1)"
+                            title="Zerar todos os contadores de kWh">Zerar</button>
+                    </div>
+                    <div class="card-value" id="valorKwhTotal">0.000</div>
+                    <div class="card-unit">kWh Acumulado</div>
+                    <div class="card-voltage-selector">
+                        <label for="selectTensao">Tensão da Rede:</label>
+                        <select id="selectTensao" onchange="changeVoltage(this.value)">
+                            <option value="110">110V</option>
+                            <option value="127" selected>127V</option>
+                            <option value="220">220V</option>
+                        </select>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- ── SEÇÃO: GRÁFICOS & HISTÓRICO ── -->
+        <section class="section">
+            <div class="section-header-row">
+                <h2 class="section-title">📈 Histórico & Gráficos</h2>
+                <div class="history-range-tabs">
+                    <button class="range-btn active" id="rangeBtn24h" onclick="selectHistoryRange('24h')">24h</button>
+                    <button class="range-btn" id="rangeBtn7d" onclick="selectHistoryRange('7d')">7 Dias</button>
+                    <button class="range-btn" id="rangeBtn30d" onclick="selectHistoryRange('30d')">30 Dias</button>
+                    <button class="range-btn" id="rangeBtn1y" onclick="selectHistoryRange('1y')">1 Ano</button>
+                </div>
+            </div>
+
+            <div class="charts-grid">
+                <!-- Gráfico: Temperatura -->
+                <div class="chart-card">
+                    <div class="chart-card-header">
+                        <span>🌡️ Temperatura (°C)</span>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="chartTemp"></canvas>
+                    </div>
+                </div>
+
+                <!-- Gráfico: pH -->
+                <div class="chart-card">
+                    <div class="chart-card-header">
+                        <span>🧪 Nível de pH</span>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="chartPh"></canvas>
+                    </div>
+                </div>
+
+                <!-- Gráfico: kWh -->
+                <div class="chart-card">
+                    <div class="chart-card-header">
+                        <span>⚡ Consumo de Energia (kWh)</span>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="chartKwh"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── SEÇÃO: RELÉS ── -->
+        <section class="section">
+            <h2 class="section-title">🔌 Controle de Relés, Agendamento, Termostato & CO2</h2>
+            <div class="relay-grid" id="relayGrid">
+                <!-- Gerado pelo script.js -->
+            </div>
+        </section>
+
+        <!-- Última Atualização -->
+        <footer class="footer">
+            <span>Última atualização: <span id="ultimaAtualizacao">—</span></span>
+            <span class="footer-sep">|</span>
+            <span>AcquaGuard ESP32 v4.5 Local-First</span>
+        </footer>
+
+    </main>
+
+    <!-- Spinner de carregamento inicial -->
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="spinner"></div>
+        <p>Conectando ao ESP32...</p>
+    </div>
+
+    <!-- Modal de Calibração de pH em 3 Pontos (pH 4.00, 7.00 e 10.00) -->
+    <div class="modal-overlay" id="phModal" style="display:none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>🧪 Calibração do Sensor de pH (3 Pontos)</h2>
+                <button class="modal-close" onclick="closePhModal()">✖</button>
+            </div>
+            <div class="modal-body">
+                <p class="modal-desc">Calibre com soluções tampão de referência pH 7.00, pH 4.00 e, opcionalmente, pH 10.00.</p>
+
+                <div class="calib-adc-box">
+                    <span>Leitura ADC Instantânea: <strong id="calibAdcLive">----</strong></span>
+                </div>
+
+                <div class="calib-steps">
+                    <!-- Passo 1: pH 7.00 -->
+                    <div class="calib-step-card">
+                        <div class="step-header">
+                            <span class="step-num">1</span>
+                            <h4>Ponto Neutro (pH 7.00)</h4>
+                        </div>
+                        <p>Mergulhe a sonda na solução <strong>pH 7.00</strong>, aguarde a leitura estabilizar e clique
+                            em calibrar.</p>
+                        <div class="step-status">ADC Atual Calibrado: <strong id="calibAdc7Val">2048</strong></div>
+                        <button class="btn btn--primary" onclick="calibratePhPoint('7')">Calibrar Ponto pH 7.00</button>
+                    </div>
+
+                    <!-- Passo 2: pH 4.00 -->
+                    <div class="calib-step-card">
+                        <div class="step-header">
+                            <span class="step-num">2</span>
+                            <h4>Ponto Ácido (pH 4.00)</h4>
+                        </div>
+                        <p>Lave a sonda com água destilada, mergulhe na solução <strong>pH 4.00</strong> e clique em
+                            calibrar.</p>
+                        <div class="step-status">ADC Atual Calibrado: <strong id="calibAdc4Val">1300</strong></div>
+                        <button class="btn btn--primary" onclick="calibratePhPoint('4')">Calibrar Ponto pH 4.00</button>
+                    </div>
+
+                    <!-- Passo 3: pH 10.00 -->
+                    <div class="calib-step-card">
+                        <div class="step-header">
+                            <span class="step-num">3</span>
+                            <h4>Ponto Alcalino (pH 10.00, opcional)</h4>
+                        </div>
+                        <p>Para melhorar a precisão na faixa alcalina, mergulhe a sonda na solução pH 10.00 e calibre.</p>
+                        <div class="step-status">ADC Atual Calibrado: <strong id="calibAdc10Val">2800</strong></div>
+                        <button class="btn btn--primary" onclick="calibratePhPoint('10')">Calibrar Ponto pH 10.00</button>
+                    </div>
+                </div>
+
+                <div class="calib-footer-actions">
+                    <button class="btn btn--secondary" onclick="calibratePhPoint('reset')">Restaurar Padrão de
+                        Fábrica</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Logs Modal -->
+    <div class="modal-overlay" id="logsModal" style="display:none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>📝 Logs do Sistema</h2>
+                <button class="modal-close" onclick="closeLogsModal()">✖</button>
+            </div>
+            <div class="modal-body">
+                <textarea id="logsTextarea" readonly>Carregando logs...</textarea>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn--secondary" onclick="fetchLogs()">🔄 Atualizar</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+
+</html>

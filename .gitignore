@@ -1,0 +1,11 @@
+# Artefatos de compilação/OTA: publique somente quando forem gerados a partir
+# do commit correspondente, preferencialmente como uma release do GitHub.
+*.esp32.bin
+*.esp32.zip
+
+# Saídas locais de ferramentas
+build/
+.vscode/
+
+# Credenciais locais: copie secrets.example.h para secrets.h e preencha-o.
+secrets.h
